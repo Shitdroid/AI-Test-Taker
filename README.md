@@ -25,8 +25,8 @@ Monorepo for a multi-exam practice product:
 
 | App | Path | Stack |
 | --- | --- | --- |
-| Web client | [`test-taker-frontend`](./test-taker-frontend) | Next.js 16, React 19, Tailwind v4 |
-| API | [`test-taker-backend`](./test-taker-backend) | FastAPI, Pydantic, optional Ollama |
+| Web client | [`test-taker-frontend`](https://github.com/Shitdroid/test-taker-frontend) | Next.js 16, React 19, Tailwind v4 |
+| API | [`test-taker-backend`](https://github.com/Shitdroid/test-taker-backend) | FastAPI, Pydantic, optional Ollama |
 
 **Vision:** GRE + IELTS + TOEFL on one client, API, worker, and storage stack (timed simulation, CoT grading, analytics).
 
