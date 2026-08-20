@@ -1,0 +1,6 @@
+[submodule "test-taker-frontend"]
+	path = test-taker-frontend
+	url = https://github.com/Shitdroid/test-taker-frontend
+[submodule "test-taker-backend"]
+	path = test-taker-backend
+	url = https://github.com/Shitdroid/test-taker-backend
