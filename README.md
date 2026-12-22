@@ -56,9 +56,11 @@ A **complete GRE workflow** means: all four modes, timers, explanations, AWA 0�
 | --- | --- | --- |
 | **Quant** | MCQ practice, explanations, Ollama or local bank | Numeric entry, data interpretation, timers |
 | **Verbal** | All four formats | Text completion, sentence equivalence, RC panes |
-| **AWA** | Issue prompts, word count, heuristic feedback | Issue + Argument, CoT rubric 0.0–6.0 |
-| **Full test** | Mixed Quant/Verbal MCQs | Timed multi-section GRE + scaled report |
-| **Answer secrecy** | Question responses never include the answer key or explanation; both come back from the submit endpoint. If the API is down the UI shows an error with a retry button (no offline questions). | Limit repeat submits |
+| **AWA** | Timed Issue essay (20 prompts), autosave, AI scoring in the background (0–6, half-point bands); if the AI is offline the essay is kept and no score is invented | Argument task, calibrated rubric grader |
+| **Timed tests** | Server-side sessions: essay + 2 verbal + 2 quant (or a single section), server-owned countdown, autosave, flag/review palette, auto-submit at zero, section-level adaptivity, report with answers and explanations only after the test ends. Standard (12 questions per section) or short (6). | Item-level adaptivity, real ETS equating |
+| **Scores** | **Estimated** 130–170 from a difficulty-weighted percentage mapped linearly. It is a progress indicator, not an ETS-equated score. | IRT calibration from real response data |
+| **Progress** | `/progress`: score trend, accuracy by topic/format/difficulty, weakest topics, 30-day activity (rolled up in `user_stats`) | Spaced repetition on missed topics |
+| **Answer secrecy** | Question responses never include the answer key or explanation; both come back from the submit endpoint. If the API is down the UI shows an error with a retry button (no offline questions). Each served question can be graded once. | — |
 | **IELTS / TOEFL** | Holding pages + stub APIs | Listening/Speaking via WhisperX + Kokoro |
 
 ---
@@ -69,10 +71,10 @@ Honest snapshot of this repo vs the target platform.
 
 | | In the repo today | Not built yet |
 | --- | --- | --- |
-| UI | Login/signup, track picker, GRE section pages, AWA editor, per-question stopwatch | Section countdown timers, review palette, history/analytics dashboard |
-| API | GRE question/submit routes, JWT auth, attempt history (`/api/auth/*`) | Multi-question sessions, scaled scoring |
+| UI | Login/signup, GRE hub, untimed practice, timed exam runner (`/gre/session/[id]`), report, progress page | Browser-tested E2E suite, mobile polish |
+| API | Practice routes (login required, one graded attempt per question served), timed sessions, stats, JWT auth | Rate limiting, httpOnly cookies, email reset |
 | AI | Optional Ollama + embedded bank | DeepSeek CoT grader, Celery workers |
-| Data | 8-question hand-written bank (seeded into the DB) + an AI-generated pool + SQLAlchemy (SQLite dev / Postgres) for users and attempts | Larger reviewed bank, Alembic migrations, MongoDB, object storage |
+| Data | Bank of ~142 hand-written questions (98 verbal, 40 quant) + 20 essay prompts, seeded from `app/data/bank/*.json`; ~100 computed quant questions; an AI-generated pool; SQLAlchemy (SQLite dev / Postgres). The hand-written items are validated structurally by tests but have **not** been reviewed by a psychometrician or a second human. | Human-reviewed bank, Alembic migrations, object storage |
 | Other exams | Stub routers (`/api/ielts`, `/api/toefel`) | Full modules |
 
 > Run the API on **8000** and set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `test-taker-frontend/.env.local`.  
@@ -156,8 +158,14 @@ When Ollama is up, Quant/Verbal questions are generated in the background into t
 | `POST` | `/api/gre/quant/submit` | `{ questionId, selectedAnswer }` |
 | `POST` | `/api/gre/verbal/question` | Verbal item |
 | `POST` | `/api/gre/verbal/submit` | `{ questionId, selectedAnswer }` |
-| `POST` | `/api/gre/analytical/prompt` | AWA prompt |
-| `POST` | `/api/gre/analytical/submit` | `{ prompt, response }` |
+| `POST` | `/api/gre/analytical/prompt` | AWA prompt (legacy, unused by the UI) |
+| `POST` | `/api/gre/analytical/submit` | `{ prompt, response }` (legacy, unused by the UI) |
+| `POST` | `/api/gre/sessions` | `{ kind: quant\|verbal\|awa\|full, size: short\|standard }`; 409 with `sessionId` if one is open |
+| `GET` | `/api/gre/sessions`, `/api/gre/sessions/{id}` | Open + recent sessions; full state (the report appears only when finished) |
+| `POST` | `/api/gre/sessions/{id}/sections/{i}/start` · `/submit` · `/regrade` | Start the clock; grade a section; retry essay scoring |
+| `PUT` | `/api/gre/sessions/{id}/answers` | Autosave `{ questionId, answer, flagged?, timeSpentSeconds? }` (no feedback) |
+| `POST` | `/api/gre/sessions/{id}/finish` · `/abandon` | End early (rest skipped) / discard |
+| `GET` | `/api/gre/stats/summary` | Progress dashboard data |
 | `POST` | `/api/gre/full-test/question` | Mixed MCQ |
 | `POST` | `/api/gre/full-test/submit` | Mixed MCQ score |
 | `POST` | `/api/gre/question` | Legacy → full-test question |
