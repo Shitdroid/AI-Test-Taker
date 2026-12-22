@@ -54,10 +54,10 @@ A **complete GRE workflow** means: all four modes, timers, explanations, AWA 0�
 
 | | GRE (building) | Later |
 | --- | --- | --- |
-| **Quant** | MCQ practice, explanations, Ollama or local bank | Numeric entry, data interpretation, timers |
-| **Verbal** | All four formats | Text completion, sentence equivalence, RC panes |
+| **Quant** | All GRE formats, geometry figures, data-interpretation sets (bar/line/pie/table), on-screen calculator, timed tests | More chart types, fraction-box entry |
+| **Verbal** | Single/multi choice, 2- and 3-blank text completion, passage sets with select-a-sentence | Sentence equivalence as its own format, longer passages |
 | **AWA** | Timed Issue essay (20 prompts), autosave, AI scoring in the background (0–6, half-point bands); if the AI is offline the essay is kept and no score is invented | Argument task, calibrated rubric grader |
-| **Timed tests** | Server-side sessions: essay + 2 verbal + 2 quant (or a single section), server-owned countdown, autosave, flag/review palette, auto-submit at zero, section-level adaptivity, report with answers and explanations only after the test ends. Standard (12 questions per section) or short (6). | Item-level adaptivity, real ETS equating |
+| **Timed tests** | Server-side sessions: essay + 2 verbal + 2 quant (or a single section), server-owned countdown, autosave, flag/review palette, auto-submit at zero, section-level adaptivity, report with answers and explanations only after the test ends. Standard (first section 12 questions, second 15; verbal 18 + 23 min, quant 21 + 26 min, essay 30 min) or short (6 per section). Passage and chart sets (3 questions sharing one passage or exhibit) are kept together. | Item-level adaptivity, real ETS equating |
 | **Scores** | **Estimated** 130–170 from a difficulty-weighted percentage mapped linearly. It is a progress indicator, not an ETS-equated score. | IRT calibration from real response data |
 | **Progress** | `/progress`: score trend, accuracy by topic/format/difficulty, weakest topics, 30-day activity (rolled up in `user_stats`) | Spaced repetition on missed topics |
 | **Answer secrecy** | Question responses never include the answer key or explanation; both come back from the submit endpoint. If the API is down the UI shows an error with a retry button (no offline questions). Each served question can be graded once. | — |
@@ -74,13 +74,13 @@ Honest snapshot of this repo vs the target platform.
 | UI | Login/signup, GRE hub, untimed practice, timed exam runner (`/gre/session/[id]`), report, progress page | Browser-tested E2E suite, mobile polish |
 | API | Practice routes (login required, one graded attempt per question served), timed sessions, stats, JWT auth | Rate limiting, httpOnly cookies, email reset |
 | AI | Optional Ollama + embedded bank | DeepSeek CoT grader, Celery workers |
-| Data | Bank of ~142 hand-written questions (98 verbal, 40 quant) + 20 essay prompts, seeded from `app/data/bank/*.json`; ~100 computed quant questions; an AI-generated pool; SQLAlchemy (SQLite dev / Postgres). The hand-written items are validated structurally by tests but have **not** been reviewed by a psychometrician or a second human. | Human-reviewed bank, Alembic migrations, object storage |
+| Data | Bank of ~208 hand-written questions (98 verbal, 40 quant, 30 multi-blank text completion, 36 passage-set items) + 20 essay prompts, seeded from `app/data/bank/*.json`; ~100 computed quant questions; an AI-generated pool; SQLAlchemy (SQLite dev / Postgres). The hand-written items are validated structurally by tests but have **not** been reviewed by a psychometrician or a second human. | Human-reviewed bank, Alembic migrations, object storage |
 | Other exams | Stub routers (`/api/ielts`, `/api/toefel`) | Full modules |
 
 > Run the API on **8000** and set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `test-taker-frontend/.env.local`.  
 > The API loads `test-taker-backend/.env` itself. In production set `APP_ENV=production` and a `SECRET_KEY` of 32+ characters; in development a missing `SECRET_KEY` falls back to a random per-process key. Browser origins are allowed via `CORS_ORIGINS`.  
 > **Question pool:** on startup the API seeds the bank into the DB and, in the background, tops each track up to `POOL_TARGET_PER_TRACK` (default 20) AI questions. Users are served questions they have not answered yet; when a user has seen `POOL_SEEN_RATIO` (50%) of a section, or fewer than `POOL_MIN_UNSEEN` remain, another `POOL_BATCH_SIZE` is generated. Each generated question is solved a second time blind and kept only if the answers agree (`OLLAMA_VERIFY`). `GET /api/gre/pool/status` shows pool sizes and the last AI error. Live generation uses `think: false`; the batch uses `OLLAMA_BATCH_THINK`.  
-> **Question formats.** All four GRE formats are supported end to end (`type` on every question): `single` (select one), `multi` (select one or more, exact set required, no partial credit), `numeric` (typed integer, decimal or fraction; `0.5`, `1/2` and `2/4` are the same answer) and `qc` (Quantitative Comparison: Quantity A / Quantity B with the four fixed choices). Grading lives in `app/services/grading.py`; malformed input (e.g. `banana` for a numeric question) is rejected with a 422 instead of being marked wrong.
+> **Question formats.** All four GRE formats are supported end to end (`type` on every question): `single` (select one), `multi` (select one or more, exact set required, no partial credit), `numeric` (typed integer, decimal or fraction; `0.5`, `1/2` and `2/4` are the same answer) and `qc` (Quantitative Comparison: Quantity A / Quantity B with the four fixed choices). Verbal also has `tc` (text completion: one word per blank for 2 or 3 blanks, all blanks must be right) and `sentence` (click the sentence in the passage that answers the question). Questions can belong to a set (`setId`/`setOrder`) sharing a `passage` or a chart exhibit (`figure.kind = "chart"`, computed in `app/services/data_interpretation.py` so the answer keys are derived from the drawn numbers). Text completion and passage sets come from the bank only; the AI does not generate them yet. Grading lives in `app/services/grading.py`; malformed input (e.g. `banana` for a numeric question) is rejected with a 422 instead of being marked wrong.
 >
 > **Computed quant questions** need no LLM, so quant never runs dry. Python picks parameters and derives the answer, so the key is correct by construction, and tests re-derive every key independently (`tests/`). Geometry (with a validated figure spec drawn as SVG by `src/components/Figure.tsx`): right triangles, circles, sectors, coordinate distance/midpoint/slope, similar triangles, square-minus-circle shaded area, inscribed angles, parallel lines and transversals, parallelogram/trapezoid area, box volume and surface area; many are randomly asked as Numeric Entry. QC: fractions, percents, roots, a right-triangle comparison, and "variable" families whose answer (including "cannot be determined") is found by evaluating both quantities over the allowed values of x. Select-all: primes, common multiples, factors, triangle third side, absolute value. Numeric: discount, mean, median, linear equation, work, ratio, fraction-of, probability, speed. The LLM generates single-choice and numeric quant, and for verbal single-choice, Sentence Equivalence (6 options, exactly 2 correct) and select-all Reading Comprehension; every model answer is checked by an independent blind solve in the same format. Tests: `cd test-taker-backend && .venv/bin/python -m unittest discover -s tests`.
 > If AI generation fails, the API logs it (`[app.ai]` / `[app.pool]`) and the UI shows an "AI unavailable" banner with the reason.  
@@ -91,38 +91,39 @@ Honest snapshot of this repo vs the target platform.
 
 ## Quick start
 
-**Requires:** Node.js 20+, Python 3.10+. [Ollama](https://ollama.com/) is optional.
+**Requires:** Node.js 20.9+, Python 3.10+, git. [Ollama](https://ollama.com/) is optional (AI questions and essay scoring only).
 
-### 1. API
+### The short way (macOS / Linux / WSL)
 
 ```bash
+git clone --recurse-submodules <this repo>
+cd AI-Test-Taker
+scripts/setup.sh     # venv + pip + npm ci, creates .env (with a fresh SECRET_KEY) and .env.local
+scripts/dev.sh       # API on :8000, web on :3000; Ctrl+C stops both
+```
+
+Open [http://localhost:3000](http://localhost:3000), sign up, and start practising. The API docs are at [http://localhost:8000/docs](http://localhost:8000/docs).
+If a port is taken: `API_PORT=8011 WEB_PORT=3011 scripts/dev.sh` (and the same `API_PORT` when running setup). `scripts/check.sh` runs the backend tests, type-check, lint and a production build.
+
+On first start the API creates a SQLite database (`test-taker-backend/gre_test_taker.db`), loads the question bank and generates computed questions, which takes a few seconds. Without Ollama everything works except AI-generated questions and essay scoring, and the UI says so.
+
+### The manual way (any OS)
+
+```bash
+# API
 cd test-taker-backend
 python -m venv .venv
-# Windows: .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
+# Windows: .venv\Scripts\Activate.ps1      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
+cp .env.example .env                       # set SECRET_KEY, see test-taker-backend/README.md
+uvicorn main:app --reload --port 8000
 
-Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
-
-### 2. Web app
-
-```bash
+# Web app (second terminal)
 cd test-taker-frontend
-npm install
-```
-
-```env
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-```
-
-```bash
+npm ci
+cp .env.example .env.local                 # NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000). Practice pages require login. The practice pages need the API: if it is down they show an error with a retry button.
 
 ### Model choice (local benchmark, CPU-bound machine)
 
@@ -144,7 +145,7 @@ ollama pull mimo-v2.6:9b && ollama pull gemma4:e2b   # or set the OLLAMA_MODEL* 
 ollama serve
 ```
 
-When Ollama is up, Quant/Verbal questions are generated in the background into the question pool; otherwise the bank in `app/data/gre.py` is used and the UI shows why AI is unavailable.
+When Ollama is up, Quant/Verbal questions are generated in the background into the question pool; otherwise the question bank and computed questions are used and the UI shows why AI is unavailable.
 
 ---
 
