@@ -52,7 +52,7 @@ A **complete GRE workflow** means: all four modes, timers, explanations, AWA 0�
 
 ## Features
 
-| | GRE (building) | Later |
+| | GRE (working end to end) | Later |
 | --- | --- | --- |
 | **Quant** | All GRE formats, geometry figures, data-interpretation sets (bar/line/pie/table), on-screen calculator, timed tests | More chart types, fraction-box entry |
 | **Verbal** | Single/multi choice, 2- and 3-blank text completion, passage sets with select-a-sentence | Sentence equivalence as its own format, longer passages |
@@ -74,17 +74,17 @@ Honest snapshot of this repo vs the target platform.
 | UI | Login/signup, GRE hub, untimed practice, timed exam runner (`/gre/session/[id]`), report, progress page | Browser-tested E2E suite, mobile polish |
 | API | Practice routes (login required, one graded attempt per question served), timed sessions, stats, JWT auth | Rate limiting, httpOnly cookies, email reset |
 | AI | Optional Ollama + embedded bank | DeepSeek CoT grader, Celery workers |
-| Data | Bank of ~208 hand-written questions (98 verbal, 40 quant, 30 multi-blank text completion, 36 passage-set items) + 20 essay prompts, seeded from `app/data/bank/*.json`; ~100 computed quant questions; an AI-generated pool; SQLAlchemy (SQLite dev / Postgres). The hand-written items are validated structurally by tests but have **not** been reviewed by a psychometrician or a second human. | Human-reviewed bank, Alembic migrations, object storage |
+| Data | Bank of ~208 hand-written questions (98 verbal, 40 quant, 30 multi-blank text completion, 36 passage-set items) + 20 essay prompts, seeded from `app/data/bank/*.json`; computed quant questions (templates, geometry and data-interpretation sets; a few thousand rows once the pool has grown); an AI-generated pool; one canonical topic list so the progress page has a single bar per topic; SQLAlchemy (SQLite dev / Postgres). The hand-written items are validated structurally by tests but have **not** been reviewed by a psychometrician or a second human. | Human-reviewed bank, Alembic migrations, object storage |
 | Other exams | Stub routers (`/api/ielts`, `/api/toefel`) | Full modules |
 
-> Run the API on **8000** and set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `test-taker-frontend/.env.local`.  
+> `scripts/dev.sh` runs the API on **8000** and the web app on 3000 and sets the URL for you. To run by hand, set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` in `test-taker-frontend/.env.local`.  
 > The API loads `test-taker-backend/.env` itself. In production set `APP_ENV=production` and a `SECRET_KEY` of 32+ characters; in development a missing `SECRET_KEY` falls back to a random per-process key. Browser origins are allowed via `CORS_ORIGINS`.  
-> **Question pool:** on startup the API seeds the bank into the DB and, in the background, tops each track up to `POOL_TARGET_PER_TRACK` (default 20) AI questions. Users are served questions they have not answered yet; when a user has seen `POOL_SEEN_RATIO` (50%) of a section, or fewer than `POOL_MIN_UNSEEN` remain, another `POOL_BATCH_SIZE` is generated. Each generated question is solved a second time blind and kept only if the answers agree (`OLLAMA_VERIFY`). `GET /api/gre/pool/status` shows pool sizes and the last AI error. Live generation uses `think: false`; the batch uses `OLLAMA_BATCH_THINK`.  
+> **Question pool:** on startup the API seeds the bank into the DB and, in the background, tops each track up to `POOL_TARGET_PER_TRACK` (default 10) AI questions. Users are served questions they have not answered yet; when a user has seen `POOL_SEEN_RATIO` (50%) of a section, or fewer than `POOL_MIN_UNSEEN` remain, another `POOL_BATCH_SIZE` is generated. Each generated question is solved a second time blind and kept only if the answers agree (`OLLAMA_VERIFY`). `GET /api/gre/pool/status` shows pool sizes and the last AI error. Live generation uses `think: false`; the batch uses `OLLAMA_BATCH_THINK`.  
 > **Question formats.** All four GRE formats are supported end to end (`type` on every question): `single` (select one), `multi` (select one or more, exact set required, no partial credit), `numeric` (typed integer, decimal or fraction; `0.5`, `1/2` and `2/4` are the same answer) and `qc` (Quantitative Comparison: Quantity A / Quantity B with the four fixed choices). Verbal also has `tc` (text completion: one word per blank for 2 or 3 blanks, all blanks must be right) and `sentence` (click the sentence in the passage that answers the question). Questions can belong to a set (`setId`/`setOrder`) sharing a `passage` or a chart exhibit (`figure.kind = "chart"`, computed in `app/services/data_interpretation.py` so the answer keys are derived from the drawn numbers). Text completion and passage sets come from the bank only; the AI does not generate them yet. Grading lives in `app/services/grading.py`; malformed input (e.g. `banana` for a numeric question) is rejected with a 422 instead of being marked wrong.
 >
 > **Computed quant questions** need no LLM, so quant never runs dry. Python picks parameters and derives the answer, so the key is correct by construction, and tests re-derive every key independently (`tests/`). Geometry (with a validated figure spec drawn as SVG by `src/components/Figure.tsx`): right triangles, circles, sectors, coordinate distance/midpoint/slope, similar triangles, square-minus-circle shaded area, inscribed angles, parallel lines and transversals, parallelogram/trapezoid area, box volume and surface area; many are randomly asked as Numeric Entry. QC: fractions, percents, roots, a right-triangle comparison, and "variable" families whose answer (including "cannot be determined") is found by evaluating both quantities over the allowed values of x. Select-all: primes, common multiples, factors, triangle third side, absolute value. Numeric: discount, mean, median, linear equation, work, ratio, fraction-of, probability, speed. The LLM generates single-choice and numeric quant, and for verbal single-choice, Sentence Equivalence (6 options, exactly 2 correct) and select-all Reading Comprehension; every model answer is checked by an independent blind solve in the same format. Tests: `cd test-taker-backend && .venv/bin/python -m unittest discover -s tests`.
 > If AI generation fails, the API logs it (`[app.ai]` / `[app.pool]`) and the UI shows an "AI unavailable" banner with the reason.  
-> Essay scoring: when the Ollama grader is unreachable the API returns a **length-based estimate** (`gradedBy: "heuristic"`), labelled as such in the UI and not saved to history.  
+> Essay scoring: in timed tests, if the Ollama grader is unreachable the essay is kept, no score is invented, and the report offers "Try scoring again". The legacy untimed `/api/gre/analytical/submit` returns a **length-based estimate** (`gradedBy: "heuristic"`), labelled as such and not saved to history.  
 > TOEFL routes are spelled **`toefel`** in this codebase.
 
 ---
@@ -309,16 +309,22 @@ CREATE TABLE section_grades (
 
 ## Roadmap
 
-**Phase 1 — Complete GRE workflow (active)**
+**Phase 1 — Complete GRE workflow (mostly done)**
 
-- [x] GRE section pages + FastAPI routes
-- [x] Ollama generation + bank (server-side keys only)
-- [x] AWA editor + heuristic feedback
-- [ ] Timers and test palette
-- [ ] Full GRE item types (numeric entry, RC, …)
-- [ ] CoT AWA 0.0–6.0 (Issue + Argument)
-- [ ] Timed multi-section full test
-- [ ] Attempts + 130–170 dashboard
+- [x] GRE section pages + FastAPI routes, JWT auth, SQL database
+- [x] Ollama generation + question pool + computed questions (server-side answer keys only)
+- [x] All GRE item types: single, multi, numeric entry, quantitative comparison, multi-blank text completion, select-a-sentence, passage sets, data-interpretation sets, geometry figures
+- [x] Timed multi-section full test (12 + 15 question sections, real time limits), server-owned clock, autosave, flag and review palette
+- [x] On-screen quant calculator (order of operations, parentheses)
+- [x] Issue essay with AI scoring in 0.5 bands (single-pass grader)
+- [x] Estimated 130–170 scores, saved attempts, progress dashboard
+- [ ] Item-level adaptivity and real score equating (scores are estimates)
+- [ ] Human-reviewed, calibrated question bank (the current bank is untested on real students)
+- [ ] AI generation for text completion and passage sets (bank-only today)
+- [ ] CoT rubric grader for essays, with an eval set to measure it
+- [ ] Spaced repetition on missed topics, "explain my mistake"
+- [ ] Alembic migrations, CI, Docker Compose, rate limiting, httpOnly-cookie sessions, password reset
+- [ ] Browser-tested E2E suite
 
 **Phase 2 — Async + audio** — Celery/Redis, Kokoro-82M, WhisperX  
 
